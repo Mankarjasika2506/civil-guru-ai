@@ -15,3 +15,4 @@ client = QdrantClient(
 collections = client.get_collections()
 print(collections)
 
+

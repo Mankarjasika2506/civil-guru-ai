@@ -1,0 +1,28 @@
+# Version control & secrets
+.git
+.gitignore
+.env
+**/.env
+.env.*
+
+# Local datasets & vector stores
+DATA/
+db/
+chroma_db/
+*.sqlite3
+
+# Frontend (deployed separately on Vercel)
+frontend/
+
+# Python cache & virtual environments
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# Misc
+*.md
+.DS_Store
+Thumbs.db

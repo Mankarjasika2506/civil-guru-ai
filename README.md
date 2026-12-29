@@ -22,24 +22,30 @@ Civil Guru is a study tool for UPSC (Indian Civil Services) aspirants, built aro
 ## Architecture
 
 ```
-Streamlit UI (app.py)
+React + Vite Frontend (frontend/)
+        │  (/api/* JSON & multipart uploads)
+        ▼
+FastAPI Backend (backend/main.py)
+  • CORS, Pydantic validation, per-IP rate limiting
+  • Thread-pool execution for blocking ML/OCR calls
         │
-        ├── Syllabus Mapper ──┐
-        ├── Fact Checker ─────┤
-        ├── Answer Evaluator ─┼──► Qdrant Cloud (vector search)
-        └── Answer Generator ─┘         │
-                                         ▼
-                              sentence-transformers
-                              (all-MiniLM-L6-v2, 384-dim)
-                                         │
-                                         ▼
-                         cross-encoder reranker
-                         (ms-marco-MiniLM-L-6-v2)
-                                         │
-                                         ▼
-                              Groq API (openai/gpt-oss-20b)
-                              → generation / evaluation / verdicts
+        ├── Syllabus Mapper (SCRIPTS/syllabus_mapper.py)
+        ├── Fact Checker (SCRIPTS/fact_checker.py)
+        ├── Answer Evaluator (SCRIPTS/answer_evaluator_ocr.py)
+        └── Answer Generator (SCRIPTS/answer_generator.py)
+                │
+                ▼
+     Qdrant Cloud (vector search) + sentence-transformers
+     (all-MiniLM-L6-v2, shared cached singleton)
+                │
+                ▼
+     cross-encoder reranker (ms-marco-MiniLM-L-6-v2)
+                │
+                ▼
+     Groq API (openai/gpt-oss-20b)
 ```
+
+> Legacy Streamlit UI (`SCRIPTS/app.py`) is still available if needed, while the primary app is now React + FastAPI.
 
 **Retrieval:** ~32,000 chunks across three collections in Qdrant Cloud —
 - `civil_guru` (29,879 chunks — NCERT textbooks, subject-tagged: Polity, History, Economics, Geography, Ethics, Sociology, Art & Culture)
@@ -86,11 +92,63 @@ Streamlit UI (app.py)
 
 ## Running locally
 
+### 1. Backend (FastAPI)
+
 ```bash
 pip install -r requirements.txt
 ```
+
+Create a `.env` file in the project root (or `SCRIPTS/.env`):
+```
+QDRANT_URL=your_qdrant_cluster_url
+QDRANT_API_KEY=your_qdrant_api_key
+GROQ_API_KEY=your_groq_api_key
+# Optional:
+ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+RATE_LIMIT_PER_MINUTE=30
+```
+
+Start the API server:
+```bash
+uvicorn backend.main:app --reload --port 8000
+```
+
+API docs will be available at `http://localhost:8000/docs`.
+
+### 2. Frontend (React + Vite)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
+
+### Legacy Streamlit UI (optional)
 
 ```bash
 cd SCRIPTS
 streamlit run app.py
 ```
+
+---
+
+## Deployment
+
+### Backend → Hugging Face Spaces (Docker, free 16 GB RAM)
+
+1. Create a new Space on Hugging Face with **SDK: Docker**.
+2. Push this repository (or connect your GitHub repo). The root `Dockerfile` installs `tesseract-ocr`, CPU-only PyTorch, `requirements-backend.txt`, and serves FastAPI on port `7860`.
+3. In the Space's **Settings → Variables and secrets**, add:
+   - Secrets: `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY`
+   - Variable: `ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app`
+   - Optional variable: `RATE_LIMIT_PER_MINUTE=30`
+4. Verify `https://<your-space-host>/api/health` returns `{"status": "ok", ...}`.
+
+### Frontend → Vercel (free HTTPS)
+
+1. Import this GitHub repo in Vercel.
+2. Set **Root Directory** to `frontend`.
+3. Add environment variable: `VITE_API_BASE_URL=https://<your-space-host>`
+4. Deploy. `frontend/vercel.json` handles SPA routing automatically.

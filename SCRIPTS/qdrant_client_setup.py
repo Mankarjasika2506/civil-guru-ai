@@ -4,6 +4,7 @@ Replaces the old per-agent local ChromaDB clients.
 """
 
 import os
+from functools import lru_cache
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 from qdrant_client.models import Filter, FieldCondition, MatchValue
@@ -17,11 +18,16 @@ client = QdrantClient(
     timeout=60,
 )
 
-model = SentenceTransformer("all-MiniLM-L6-v2")
+
+@lru_cache(maxsize=1)
+def get_embedding_model():
+    """Load the shared embedding model once per process."""
+    return SentenceTransformer("all-MiniLM-L6-v2")
 
 
 def retrieve_context(question, collection_name, n_results=10):
     try:
+        model = get_embedding_model()
         results = client.query_points(
             collection_name=collection_name,
             query=model.encode(question).tolist(),
@@ -34,7 +40,8 @@ def retrieve_context(question, collection_name, n_results=10):
         return ""
 
 
-def query_collection(question, collection_name, n_results=10, subject_filter=None):
+def query_collection(question, collection_name, n_results=10, subject_filter=None, min_score=None):
+    model = get_embedding_model()
     query_filter = None
     if subject_filter:
         query_filter = Filter(
@@ -45,6 +52,7 @@ def query_collection(question, collection_name, n_results=10, subject_filter=Non
         query=model.encode(question).tolist(),
         limit=n_results,
         query_filter=query_filter,
+        score_threshold=min_score,
     )
     return results.points
 

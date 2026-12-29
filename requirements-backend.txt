@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+python-multipart
+qdrant-client
+sentence-transformers
+python-dotenv
+groq
+pytesseract
+Pillow
