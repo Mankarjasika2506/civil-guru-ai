@@ -50,18 +50,6 @@ def render_references(references):
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 
-
-@st.cache_resource
-def load_subject_embeddings():
-    """Cache the shared embedding model and subject vectors across reruns."""
-    from qdrant_client_setup import get_embedding_model
-    emb_model = get_embedding_model()
-    subject_vecs = {
-        sub: emb_model.encode(desc, convert_to_tensor=True)
-        for sub, desc in SUBJECTS.items()
-    }
-    return emb_model, subject_vecs
-
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Rajdhani:wght@300;400;500;600;700&display=swap');
@@ -739,83 +727,25 @@ with tab4:
         if st.button("GENERATE ANSWER →", use_container_width=True, key="gen_btn"):
             if question and question.strip():
                 with st.spinner("Detecting subject, retrieving NCERT/PIB/PRS context, and writing answer..."):
-                    from sentence_transformers import util
-                    from reranker import rerank_points
-                    from qdrant_client_setup import query_collection, build_references
-                    from groq_client_setup import generate
+                    from answer_generator import generate_answer
+                    res = generate_answer(question.strip())
 
-                    q_text = question.strip()
-                    emb_model, subject_vecs = load_subject_embeddings()
-
-                    q_emb = emb_model.encode(q_text, convert_to_tensor=True)
-                    best_sub, best_sc = "GENERAL", 0.0
-                    for sub, vec in subject_vecs.items():
-                        sc = util.cos_sim(q_emb, vec).item()
-                        if sc > best_sc:
-                            best_sc, best_sub = sc, sub
-
-                    candidate_points = []
-                    try:
-                        pts = query_collection(q_text, "civil_guru", n_results=12, subject_filter=best_sub)
-                        if not pts:
-                            raise ValueError("empty filtered result")
-                        candidate_points.extend(pts)
-                    except Exception:
-                        try:
-                            candidate_points.extend(query_collection(q_text, "civil_guru", n_results=12))
-                        except Exception as e:
-                            print(f"civil_guru retrieval error: {e}")
-
-                    for extra_col in ("pib_articles", "prs_articles"):
-                        try:
-                            candidate_points.extend(
-                                query_collection(q_text, extra_col, n_results=3, min_score=0.45)
-                            )
-                        except Exception as e:
-                            print(f"{extra_col} retrieval error: {e}")
-
-                    top_points = rerank_points(q_text, candidate_points, top_k=4)
-                    references = build_references(top_points)
-                    context = "\n\n".join(p.payload.get("text", "") for p in top_points)
-
-                    error_msg = None
-                    answer = ""
-                    if not context:
-                        error_msg = "No relevant reference passages were found for this question."
-                    else:
-                        try:
-                            answer = generate(
-                                f"""<question>
-{q_text}
-</question>
-
-<context>
-{context[:4000]}
-</context>""",
-                                max_tokens=1400,
-                                temperature=0.4,
-                                system_prompt=ANSWER_GEN_SYSTEM_PROMPT,
-                            )
-                            if not answer:
-                                error_msg = "The AI model returned an empty response. Please try again."
-                        except Exception as e:
-                            error_msg = f"Answer generation failed: {e}"
-
+                error_msg = res.get("error")
                 if error_msg:
                     st.error(f"❌ {error_msg}")
                 else:
                     st.markdown(f"""
                     <div style="display:flex; gap:10px; margin-bottom:20px; flex-wrap:wrap;">
-                        <span class="source-badge">📚 {esc(best_sub)}</span>
-                        <span class="source-badge">🎯 Similarity: {round(best_sc, 2)}</span>
+                        <span class="source-badge">📚 {esc(res.get("subject", "GENERAL"))}</span>
+                        <span class="source-badge">🎯 Similarity: {esc(res.get("similarity", 0.0))}</span>
                     </div>
                     """, unsafe_allow_html=True)
 
-                    st.markdown(f'<div class="answer-box">{esc(answer)}</div>', unsafe_allow_html=True)
+                    st.markdown(f'<div class="answer-box">{esc(res.get("answer", ""))}</div>', unsafe_allow_html=True)
 
-                    if references:
+                    if res.get("references"):
                         st.markdown('<div style="color:#999; font-size:11px; letter-spacing:3px; text-transform:uppercase; margin:16px 0 10px;">SOURCES USED</div>', unsafe_allow_html=True)
-                        render_references(references)
+                        render_references(res.get("references"))
             else:
                 st.warning("⚠️ Please enter a question!")
 

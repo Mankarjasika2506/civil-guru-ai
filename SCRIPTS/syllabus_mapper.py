@@ -20,9 +20,13 @@ import re
 from collections import defaultdict
 from functools import lru_cache
 
-from sentence_transformers import util
-
-from qdrant_client_setup import query_collection, build_references, get_embedding_model
+from qdrant_client_setup import (
+    query_collection,
+    build_references,
+    embed_text,
+    embed_texts,
+    cosine_sim,
+)
 from groq_client_setup import generate
 
 SYSTEM_PROMPT = """You are a UPSC Syllabus Expert.
@@ -116,9 +120,8 @@ SUBJECT_EXAMPLES = {
 
 @lru_cache(maxsize=1)
 def _get_example_vecs():
-    model = get_embedding_model()
     return {
-        subject: model.encode(phrases, convert_to_tensor=True)
+        subject: embed_texts(phrases)
         for subject, phrases in SUBJECT_EXAMPLES.items()
     }
 
@@ -130,14 +133,13 @@ def _norm_subject(raw):
 
 def classify_by_examples(topic, exclude_gs=None):
     """Best single-phrase match across subjects (optionally excluding a GS paper)."""
-    model = get_embedding_model()
-    topic_vec = model.encode(topic, convert_to_tensor=True)
+    topic_vec = embed_text(topic)
     example_vecs = _get_example_vecs()
     best_subject, best_score = None, -1.0
     for subject, vecs in example_vecs.items():
         if exclude_gs and SUBJECT_TO_GS[subject] == exclude_gs:
             continue
-        score = util.cos_sim(topic_vec, vecs).max().item()
+        score = float(cosine_sim(topic_vec, vecs).max())
         if score > best_score:
             best_subject, best_score = subject, score
     if best_subject is None:

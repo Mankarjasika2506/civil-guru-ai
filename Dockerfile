@@ -5,33 +5,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
-# Non-root user required by Hugging Face Spaces (UID 1000)
+# Non-root user for container security
 RUN useradd -m -u 1000 user
 
 WORKDIR /app
 
-# Install CPU-only PyTorch first to avoid downloading huge CUDA wheels
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
-
-# Install lean backend Python dependencies (no Streamlit)
+# Install lightweight ONNX-based backend dependencies (no PyTorch!)
 COPY requirements-backend.txt ./
 RUN pip install --no-cache-dir -r requirements-backend.txt
+
+# Pre-cache both ONNX models during build so cold starts stay fast & low-RAM
+ENV FASTEMBED_CACHE_PATH=/home/user/.cache/fastembed \
+    PYTHONUNBUFFERED=1 \
+    PORT=10000
+
+RUN mkdir -p /home/user/.cache/fastembed \
+    && python -c "from fastembed import TextEmbedding; from fastembed.rerank.cross_encoder import TextCrossEncoder; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2'); TextCrossEncoder('Xenova/ms-marco-MiniLM-L-6-v2')" \
+    && chown -R user:user /home/user/.cache
 
 # Copy backend API and shared agent modules
 COPY --chown=user:user backend ./backend
 COPY --chown=user:user SCRIPTS ./SCRIPTS
 
-# Ensure Hugging Face / sentence-transformers cache is writable
-ENV HF_HOME=/home/user/.cache/huggingface \
-    SENTENCE_TRANSFORMERS_HOME=/home/user/.cache/sentence_transformers \
-    PYTHONUNBUFFERED=1 \
-    PORT=7860
-
-RUN mkdir -p /home/user/.cache/huggingface /home/user/.cache/sentence_transformers \
-    && chown -R user:user /home/user/.cache
-
 USER user
 
-EXPOSE 7860
+EXPOSE 10000
 
-CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-7860}"]
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-10000}"]

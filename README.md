@@ -136,19 +136,22 @@ streamlit run app.py
 
 ## Deployment
 
-### Backend → Hugging Face Spaces (Docker, free 16 GB RAM)
+### Backend → Render (Docker, Free 512 MB tier)
 
-1. Create a new Space on Hugging Face with **SDK: Docker**.
-2. Push this repository (or connect your GitHub repo). The root `Dockerfile` installs `tesseract-ocr`, CPU-only PyTorch, `requirements-backend.txt`, and serves FastAPI on port `7860`.
-3. In the Space's **Settings → Variables and secrets**, add:
-   - Secrets: `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY`
-   - Variable: `ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app`
-   - Optional variable: `RATE_LIMIT_PER_MINUTE=30`
-4. Verify `https://<your-space-host>/api/health` returns `{"status": "ok", ...}`.
+The backend uses **FastEmbed (ONNX)** instead of PyTorch for both embeddings (`sentence-transformers/all-MiniLM-L6-v2`) and reranking (`Xenova/ms-marco-MiniLM-L-6-v2`), keeping the existing 32K Qdrant vectors 100% compatible while fitting in Render's free 512 MB tier.
+
+1. Push this repo to GitHub (includes `Dockerfile`, `requirements-backend.txt`, and `render.yaml`).
+2. Go to [dashboard.render.com](https://dashboard.render.com) → **New → Web Service** (or **Blueprint** to auto-read `render.yaml`).
+3. Select this GitHub repo, set **Runtime: Docker**, **Plan: Free**, and **Health Check Path: `/api/health`**.
+4. Add environment variables:
+   - `QDRANT_URL`, `QDRANT_API_KEY`, `GROQ_API_KEY`
+   - `ALLOWED_ORIGINS=https://<your-vercel-app>.vercel.app`
+   - `RATE_LIMIT_PER_MINUTE=30`
+5. Verify `https://<your-render-service>.onrender.com/api/health` returns `{"status": "ok", ...}`.
 
 ### Frontend → Vercel (free HTTPS)
 
 1. Import this GitHub repo in Vercel.
 2. Set **Root Directory** to `frontend`.
-3. Add environment variable: `VITE_API_BASE_URL=https://<your-space-host>`
+3. Add environment variable: `VITE_API_BASE_URL=https://<your-render-service>.onrender.com`
 4. Deploy. `frontend/vercel.json` handles SPA routing automatically.

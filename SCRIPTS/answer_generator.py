@@ -4,9 +4,14 @@ NCERT (`civil_guru`), PIB (`pib_articles`), and PRS (`prs_articles`) chunks.
 """
 
 from functools import lru_cache
-from sentence_transformers import util
 
-from qdrant_client_setup import query_collection, build_references, get_embedding_model
+from qdrant_client_setup import (
+    query_collection,
+    build_references,
+    embed_text,
+    embed_texts,
+    cosine_sim,
+)
 from reranker import rerank_points
 from groq_client_setup import generate
 
@@ -30,22 +35,19 @@ EXTRA_MIN_SCORE = 0.45
 
 @lru_cache(maxsize=1)
 def _get_subject_vectors():
-    emb_model = get_embedding_model()
-    return {
-        sub: emb_model.encode(desc, convert_to_tensor=True)
-        for sub, desc in SUBJECTS.items()
-    }
+    labels = list(SUBJECTS.keys())
+    vecs = embed_texts([SUBJECTS[k] for k in labels])
+    return dict(zip(labels, vecs))
 
 
 def detect_subject(question):
-    """Return (subject, cosine_similarity) using the shared embedding model."""
-    emb_model = get_embedding_model()
+    """Return (subject, cosine_similarity) using the shared ONNX embedding model."""
     subject_vecs = _get_subject_vectors()
-    q_emb = emb_model.encode(question, convert_to_tensor=True)
+    q_emb = embed_text(question)
 
     best_sub, best_sc = "GENERAL", 0.0
     for sub, vec in subject_vecs.items():
-        sc = util.cos_sim(q_emb, vec).item()
+        sc = float(cosine_sim(q_emb, vec)[0])
         if sc > best_sc:
             best_sc, best_sub = sc, sub
     return best_sub, round(best_sc, 2)

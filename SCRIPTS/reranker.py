@@ -1,11 +1,13 @@
 from functools import lru_cache
-from sentence_transformers import CrossEncoder
+from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+RERANKER_MODEL_NAME = "Xenova/ms-marco-MiniLM-L-6-v2"
 
 
 @lru_cache(maxsize=1)
 def get_reranker_model():
-    """Load the cross-encoder reranker once per process."""
-    return CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+    """Load the lightweight ONNX cross-encoder reranker once per process."""
+    return TextCrossEncoder(model_name=RERANKER_MODEL_NAME)
 
 
 def rerank_chunks(query, chunks, top_k=5):
@@ -14,9 +16,7 @@ def rerank_chunks(query, chunks, top_k=5):
 
     candidates = chunks[:15]
     reranker_model = get_reranker_model()
-
-    pairs = [[query, chunk] for chunk in candidates]
-    scores = reranker_model.predict(pairs)
+    scores = list(reranker_model.rerank(query, candidates))
 
     ranked = sorted(
         zip(scores, candidates),
@@ -38,9 +38,9 @@ def rerank_points(query, points, top_k=5):
     if not candidates:
         return []
 
+    docs = [p.payload["text"] for p in candidates]
     reranker_model = get_reranker_model()
-    pairs = [[query, p.payload["text"]] for p in candidates]
-    scores = reranker_model.predict(pairs)
+    scores = list(reranker_model.rerank(query, docs))
 
     ranked = sorted(
         zip(scores, candidates),

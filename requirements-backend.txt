@@ -2,7 +2,8 @@ fastapi
 uvicorn[standard]
 python-multipart
 qdrant-client
-sentence-transformers
+fastembed
+numpy
 python-dotenv
 groq
 pytesseract
